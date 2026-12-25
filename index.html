@@ -6,7 +6,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<!-- buket-lily versi zoom3: pinch + tombol zoom out lebar -->
+<!-- buket-lily versi geser4: pinch + tombol zoom out lebar -->
 <title>Buket Lily Untukmu</title>
 <meta name="description" content="Buket lily partikel 3D untuk seseorang yang spesial.">
 <meta property="og:title" content="Buket Lily Untukmu">
@@ -121,7 +121,7 @@ body.open #zoom{opacity:1;pointer-events:auto}
   <div class="from" id="capFrom"></div>
 </header>
 
-<div id="drag">geser untuk memutar · cubit untuk zoom</div>
+<div id="drag">geser buketnya · cubit untuk zoom</div>
 <div id="zoom"><button class="btn" id="btnZoomIn" type="button" aria-label="Perbesar">+</button><button class="btn" id="btnZoomOut" type="button" aria-label="Perkecil">−</button></div>
 
 <nav id="actions">
@@ -151,7 +151,7 @@ body.open #zoom{opacity:1;pointer-events:auto}
 <div id="toast" role="status"></div>
 
 <script type="importmap">
-{"imports":{"three":"./three.module.js?v=zoom3"}}
+{"imports":{"three":"./three.module.js?v=geser4"}}
 </script>
 <script type="module">
 import * as THREE from 'three';
@@ -448,12 +448,14 @@ butterflies.forEach(b=>scene.add(b));
 /* ================= interaksi ================= */
 let opened=false,openAt=0,rotY=0.5,targetRotY=0.5,tiltX=0,targetTiltX=0;
 let dragging=false,lastX=0,lastY=0,velY=0;
+/* pan: geser satu jari MEMINDAHKAN buket kanan-kiri-atas-bawah (bukan cuma memutar) */
+let panX=0,panY=0,targetPanX=0,targetPanY=0,velPanX=0,velPanY=0;
 /* awal SENGAJA dekat (buket besar) supaya zoom out terasa jauh;
    rentang lebar 7 (dekat) .. 40 (jauh/kecil) */
 let zoomDist=innerWidth<innerHeight?11.5:10.5,targetZoom=zoomDist;
 const pointers=new Map();let pinchStart=0,pinchZoomStart=0;
 function clampZoom(z){return THREE.MathUtils.clamp(z,7,40);}
-window.__buketVersion='zoom3';
+window.__buketVersion='geser4';
 const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 holder.addEventListener('pointerdown',e=>{
@@ -463,7 +465,7 @@ holder.addEventListener('pointerdown',e=>{
   if(pointers.size===2){
     const [a,b]=[...pointers.values()];
     pinchStart=Math.hypot(a.x-b.x,a.y-b.y);pinchZoomStart=targetZoom;dragging=false;
-  }else{dragging=true;lastX=e.clientX;lastY=e.clientY;velY=0;}
+  }else{dragging=true;lastX=e.clientX;lastY=e.clientY;velY=0;velPanX=0;velPanY=0;}
 });
 addEventListener('pointermove',e=>{
   if(pointers.size)e.preventDefault();
@@ -476,8 +478,13 @@ addEventListener('pointermove',e=>{
   }
   if(dragging){
     const dx=e.clientX-lastX,dy=e.clientY-lastY;
-    targetRotY+=dx*0.008;velY=dx*0.008;
-    targetTiltX=THREE.MathUtils.clamp(targetTiltX+dy*0.004,-0.45,0.45);
+    /* skala pan mengikuti jarak kamera: 100px geser ≈ 100px buket berpindah di layar */
+    const k=0.010*(zoomDist/11.5);
+    targetPanX=THREE.MathUtils.clamp(targetPanX+dx*k,-1.6,1.6);
+    targetPanY=THREE.MathUtils.clamp(targetPanY-dy*k,-1.3,1.3);
+    velPanX=dx*k*0.35;velPanY=-dy*k*0.35;
+    targetRotY+=dx*0.003;velY=dx*0.003;              /* parallax putar sedikit */
+    targetTiltX=THREE.MathUtils.clamp(targetTiltX+dy*0.002,-0.45,0.45);
     lastX=e.clientX;lastY=e.clientY;
   }else if(opened){
     targetTiltX=THREE.MathUtils.clamp((e.clientY/innerHeight-0.5)*0.35,-0.3,0.3);
@@ -491,14 +498,14 @@ addEventListener('pointercancel',endPointer);
 addEventListener('wheel',e=>{if(opened)targetZoom=clampZoom(targetZoom+e.deltaY*0.01);},{passive:true});
 /* cegah browser mengambil alih pinch jadi zoom halaman */
 document.addEventListener('gesturestart',e=>e.preventDefault());
-document.addEventListener('touchmove',e=>{if(opened&&e.touches.length>1)e.preventDefault();},{passive:false});
+document.addEventListener('touchmove',e=>{if(opened)e.preventDefault();},{passive:false});
 /* tombol: langkah besar berlipat, sekali tap langsung terasa mengecil/membesar */
 function zoomStep(f){targetZoom=clampZoom(targetZoom*f);
   toast(f>1?'Zoom out — buket mengecil':'Zoom in — buket membesar');}
 $('btnZoomIn').addEventListener('click',()=>zoomStep(1/1.45));
 $('btnZoomOut').addEventListener('click',()=>zoomStep(1.45));
 holder.addEventListener('dblclick',()=>{
-  targetZoom=targetZoom<16?26:11.5;});
+  targetZoom=targetZoom<16?26:11.5;targetPanX=0;targetPanY=0;});
 
 function resize(){
   const w=innerWidth,h=innerHeight;
@@ -514,6 +521,8 @@ let frameAcc=0,frameCount=0,degradeStep=0,lastFrameAt=performance.now();
 window.__buketFPS=0;
 window.__buketZoom=()=>Math.round(zoomDist*10)/10;
 window.__buketTargetZoom=()=>Math.round(targetZoom*10)/10;
+window.__buketPan=()=>({x:Math.round(panX*100)/100,y:Math.round(panY*100)/100,
+  tx:Math.round(targetPanX*100)/100,ty:Math.round(targetPanY*100)/100});
 function tick(){
   requestAnimationFrame(tick);
   if(document.hidden)return;
@@ -532,12 +541,19 @@ function tick(){
     const p=Math.min(1,(performance.now()-openAt)/3400);
     mat.uniforms.uProgress.value=reduced?1:p;
     if(!dragging){targetRotY+=velY;velY*=0.94;
+      targetPanX=THREE.MathUtils.clamp(targetPanX+velPanX,-1.6,1.6);
+      targetPanY=THREE.MathUtils.clamp(targetPanY+velPanY,-1.3,1.3);
+      velPanX*=0.88;velPanY*=0.88;
       if(!reduced)targetRotY+=0.0016;}        // berputar pelan sendiri
+    const follow=dragging?0.45:0.10;          // saat digeser buket nempel jari
+    panX+=(targetPanX-panX)*follow;
+    panY+=(targetPanY-panY)*follow;
     rotY+=(targetRotY-rotY)*0.06;
     tiltX+=(targetTiltX-tiltX)*0.06;
     bouquet.rotation.y=rotY;
     bouquet.rotation.x=tiltX+Math.sin(t*0.6)*0.03;
-    bouquet.position.y=-0.55+Math.sin(t*1.1)*0.09;   // melayang
+    bouquet.position.x=panX;
+    bouquet.position.y=-0.55+panY+Math.sin(t*1.1)*0.09;   // melayang + pan
     const dolly=reduced?1:Math.min(1,(performance.now()-openAt)/2600);
     zoomDist+=(targetZoom-zoomDist)*0.12;
     camera.position.z=zoomDist+3.2*(1-dolly*dolly);
