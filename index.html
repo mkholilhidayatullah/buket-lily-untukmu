@@ -2,7 +2,11 @@
 <html lang="id">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<meta http-equiv="Pragma" content="no-cache">
+<meta http-equiv="Expires" content="0">
+<!-- buket-lily versi zoom3: pinch + tombol zoom out lebar -->
 <title>Buket Lily Untukmu</title>
 <meta name="description" content="Buket lily partikel 3D untuk seseorang yang spesial.">
 <meta property="og:title" content="Buket Lily Untukmu">
@@ -30,7 +34,7 @@ body{
 }
 body.open #bgname{opacity:1}
 #scene{position:fixed;inset:0;z-index:2;touch-action:none}
-#scene canvas{display:block}
+#scene canvas{display:block;touch-action:none}
 .vignette{position:fixed;inset:0;z-index:3;pointer-events:none;
   background:radial-gradient(85% 70% at 50% 46%,transparent 55%,rgba(8,0,8,.55) 100%)}
 /* ---------- kartu awal ---------- */
@@ -97,11 +101,12 @@ body.open #actions{opacity:1;transform:none;pointer-events:auto}
   text-align:center;font-size:12px;color:rgba(243,201,220,.55);letter-spacing:.06em;
   opacity:0;transition:opacity 1s ease 2.6s;pointer-events:none}
 body.open #drag{opacity:1}
-#zoom{position:fixed;right:14px;bottom:calc(max(22px,env(safe-area-inset-bottom)) + 64px);z-index:6;
-  display:flex;flex-direction:column;gap:8px;opacity:0;pointer-events:none;transition:opacity .8s ease 2.2s}
+#zoom{position:fixed;right:14px;bottom:calc(max(22px,env(safe-area-inset-bottom)) + 118px);z-index:30;
+  display:flex;flex-direction:column;gap:10px;opacity:0;pointer-events:none;transition:opacity .8s ease .3s}
 body.open #zoom{opacity:1;pointer-events:auto}
-#zoom button{width:46px;height:46px;border-radius:50%;font-size:24px;line-height:1;color:#ffe3ef;
-  background:rgba(40,10,36,.78);border:1px solid rgba(255,183,213,.5)}
+#zoom button{width:58px;height:58px;border-radius:50%;font-size:30px;font-weight:700;line-height:1;color:#3a0a26;
+  background:linear-gradient(140deg,#ffd3e6,#ff8fbf);border:2px solid rgba(255,255,255,.75);
+  box-shadow:0 10px 26px rgba(0,0,0,.45);touch-action:manipulation}
 @media (prefers-reduced-motion:reduce){*{transition-duration:.01s!important}}
 </style>
 </head>
@@ -146,7 +151,7 @@ body.open #zoom{opacity:1;pointer-events:auto}
 <div id="toast" role="status"></div>
 
 <script type="importmap">
-{"imports":{"three":"./three.module.js"}}
+{"imports":{"three":"./three.module.js?v=zoom3"}}
 </script>
 <script type="module">
 import * as THREE from 'three';
@@ -166,7 +171,7 @@ function toast(msg){const t=$('toast');t.textContent=msg;t.classList.add('show')
 const holder=$('scene');
 const IS_MOBILE=matchMedia('(pointer:coarse)').matches||innerWidth<820;
 const LOW_END=(navigator.hardwareConcurrency||4)<=4||(navigator.deviceMemory||4)<=3;
-let pixelCap=IS_MOBILE?(LOW_END?1:1.25):1.5;
+let pixelCap=IS_MOBILE?1:1.5; /* HP: DPR 1, prioritas mulus */
 const renderer=new THREE.WebGLRenderer({antialias:false,alpha:true,powerPreference:'high-performance'});
 renderer.setPixelRatio(Math.min(devicePixelRatio,pixelCap));
 holder.appendChild(renderer.domElement);
@@ -332,14 +337,15 @@ for(let i=0;i<160;i++){
        '#ff7fb4',0.10,0.05);
 }
 
-/* adaptif: HP cukup ~8rb titik, visual tetap padat di layar kecil */
-const MAX_POINTS=IS_MOBILE?(LOW_END?5500:8500):16000;
+/* adaptif agresif: HP ~4,5rb titik saja (mulus di Infinix),
+   kepadatan visual diganti ukuran titik lebih besar */
+const MAX_POINTS=IS_MOBILE?(LOW_END?3500:4500):16000;
 if(S.length>MAX_POINTS){
   const idx=[...S.keys()];
   for(let i=idx.length-1;i>0;i--){const j=(Math.random()*(i+1))|0;[idx[i],idx[j]]=[idx[j],idx[i]];}
   const keep=idx.slice(0,MAX_POINTS).sort((a,b)=>a-b);
   const P2=[],C2=[],S2=[];
-  for(const i of keep){P2.push(P[i*3],P[i*3+1],P[i*3+2]);C2.push(C[i*3],C[i*3+1],C[i*3+2]);S2.push(S[i]*1.38);}
+  for(const i of keep){P2.push(P[i*3],P[i*3+1],P[i*3+2]);C2.push(C[i*3],C[i*3+1],C[i*3+2]);S2.push(S[i]*(IS_MOBILE?1.65:1.38));}
   P.length=0;P.push(...P2);C.length=0;C.push(...C2);S.length=0;S.push(...S2);
 }
 const N=S.length;
@@ -386,7 +392,7 @@ const mat=new THREE.ShaderMaterial({
       pos.y+=sin(uTime*1.15+aTarget.x*1.7)*0.022*e;
       vFade=0.25+0.75*e;
       vec4 mv=modelViewMatrix*vec4(pos,1.0);
-      gl_PointSize=aSize*uScale/ -mv.z;
+      gl_PointSize=min(aSize*uScale/ -mv.z,72.0);
       gl_Position=projectionMatrix*mv;
     }`.replace('pos+=normal0(aTarget)*0.0;',''),
   fragmentShader:`
@@ -417,8 +423,9 @@ function ambient(count,spread,size,hex,opacity){
     opacity,depthWrite:false,blending:THREE.AdditiveBlending,sizeAttenuation:true});
   const p=new THREE.Points(g,m);p.frustumCulled=false;return p;
 }
-const dust=ambient(IS_MOBILE?140:340,15,0.09,0xffc7de,0.55);
-const gold=ambient(IS_MOBILE?60:130,12,0.13,0xffd98a,0.7);
+/* HP: tanpa debu/emas melayang (beban additive blending) */
+const dust=ambient(IS_MOBILE?0:340,15,0.09,0xffc7de,0.55);
+const gold=ambient(IS_MOBILE?0:130,12,0.13,0xffd98a,0.7);
 sparkles.add(dust,gold);
 
 /* kupu-kupu 3D: dua sayap berputar di engsel badan */
@@ -435,18 +442,23 @@ function butterfly(hex){
     h:1.2+Math.random()*1.8,speed:0.14+Math.random()*0.08};
   return grp;
 }
-const butterflies=IS_MOBILE?[butterfly(0xff9ec7),butterfly(0xffd98a)]:[butterfly(0xff9ec7),butterfly(0xc9a7ff),butterfly(0xffd98a)];
+const butterflies=IS_MOBILE?[]:[butterfly(0xff9ec7),butterfly(0xc9a7ff),butterfly(0xffd98a)]; /* HP tanpa kupu-kupu */
 butterflies.forEach(b=>scene.add(b));
 
 /* ================= interaksi ================= */
 let opened=false,openAt=0,rotY=0.5,targetRotY=0.5,tiltX=0,targetTiltX=0;
 let dragging=false,lastX=0,lastY=0,velY=0;
-let zoomDist=innerWidth<innerHeight?14.8:12.5,targetZoom=zoomDist;
+/* awal SENGAJA dekat (buket besar) supaya zoom out terasa jauh;
+   rentang lebar 7 (dekat) .. 40 (jauh/kecil) */
+let zoomDist=innerWidth<innerHeight?11.5:10.5,targetZoom=zoomDist;
 const pointers=new Map();let pinchStart=0,pinchZoomStart=0;
-function clampZoom(z){return THREE.MathUtils.clamp(z,8.5,26);}
+function clampZoom(z){return THREE.MathUtils.clamp(z,7,40);}
+window.__buketVersion='zoom3';
 const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 holder.addEventListener('pointerdown',e=>{
+  e.preventDefault();
+  try{holder.setPointerCapture(e.pointerId);}catch(_){}
   pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
   if(pointers.size===2){
     const [a,b]=[...pointers.values()];
@@ -454,6 +466,7 @@ holder.addEventListener('pointerdown',e=>{
   }else{dragging=true;lastX=e.clientX;lastY=e.clientY;velY=0;}
 });
 addEventListener('pointermove',e=>{
+  if(pointers.size)e.preventDefault();
   if(pointers.has(e.pointerId))pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
   if(pointers.size===2&&pinchStart>0){
     const [a,b]=[...pointers.values()];
@@ -476,8 +489,16 @@ function endPointer(e){pointers.delete(e.pointerId);if(pointers.size<2)pinchStar
 addEventListener('pointerup',endPointer);
 addEventListener('pointercancel',endPointer);
 addEventListener('wheel',e=>{if(opened)targetZoom=clampZoom(targetZoom+e.deltaY*0.01);},{passive:true});
-$('btnZoomIn').addEventListener('click',()=>targetZoom=clampZoom(targetZoom-2.2));
-$('btnZoomOut').addEventListener('click',()=>targetZoom=clampZoom(targetZoom+2.2));
+/* cegah browser mengambil alih pinch jadi zoom halaman */
+document.addEventListener('gesturestart',e=>e.preventDefault());
+document.addEventListener('touchmove',e=>{if(opened&&e.touches.length>1)e.preventDefault();},{passive:false});
+/* tombol: langkah besar berlipat, sekali tap langsung terasa mengecil/membesar */
+function zoomStep(f){targetZoom=clampZoom(targetZoom*f);
+  toast(f>1?'Zoom out — buket mengecil':'Zoom in — buket membesar');}
+$('btnZoomIn').addEventListener('click',()=>zoomStep(1/1.45));
+$('btnZoomOut').addEventListener('click',()=>zoomStep(1.45));
+holder.addEventListener('dblclick',()=>{
+  targetZoom=targetZoom<16?26:11.5;});
 
 function resize(){
   const w=innerWidth,h=innerHeight;
@@ -490,7 +511,9 @@ addEventListener('resize',resize);resize();
 
 const clock=new THREE.Clock();
 let frameAcc=0,frameCount=0,degradeStep=0,lastFrameAt=performance.now();
-window.__buketFPS=0;window.__buketZoom=()=>Math.round(zoomDist*10)/10;
+window.__buketFPS=0;
+window.__buketZoom=()=>Math.round(zoomDist*10)/10;
+window.__buketTargetZoom=()=>Math.round(targetZoom*10)/10;
 function tick(){
   requestAnimationFrame(tick);
   if(document.hidden)return;
