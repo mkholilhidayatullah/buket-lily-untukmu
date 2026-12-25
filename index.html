@@ -42,7 +42,6 @@ body.open #gate{opacity:0;transform:scale(.92) translateY(14px);pointer-events:n
   background:linear-gradient(160deg,rgba(255,255,255,.10),rgba(255,255,255,.04));
   border:1px solid rgba(255,205,226,.28);
   box-shadow:0 30px 80px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,255,255,.25);
-  backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);
 }
 .card .lily{font-size:34px;display:block;margin-bottom:8px;filter:drop-shadow(0 6px 14px rgba(255,105,180,.45))}
 .card h1{font-family:"Cormorant Garamond",serif;font-size:34px;font-weight:600;line-height:1.1}
@@ -86,7 +85,7 @@ body.open #caption{opacity:1;transform:none}
   opacity:0;transform:translateY(16px);transition:opacity .9s ease 2.1s,transform .9s ease 2.1s;pointer-events:none}
 body.open #actions{opacity:1;transform:none;pointer-events:auto}
 .btn-ghost{padding:12px 20px;font-size:14px;color:#ffe3ef;
-  background:rgba(255,255,255,.08);border:1px solid rgba(255,183,213,.4);backdrop-filter:blur(10px)}
+  background:rgba(40,10,36,.72);border:1px solid rgba(255,183,213,.4)}
 .btn-ghost:hover{background:rgba(255,255,255,.16)}
 .btn-share{padding:12px 22px;font-size:14px;color:#3a0a26;
   background:linear-gradient(120deg,#ffd3e6,#ff8fbf);box-shadow:0 10px 26px rgba(255,105,180,.4)}
@@ -98,6 +97,11 @@ body.open #actions{opacity:1;transform:none;pointer-events:auto}
   text-align:center;font-size:12px;color:rgba(243,201,220,.55);letter-spacing:.06em;
   opacity:0;transition:opacity 1s ease 2.6s;pointer-events:none}
 body.open #drag{opacity:1}
+#zoom{position:fixed;right:14px;bottom:calc(max(22px,env(safe-area-inset-bottom)) + 64px);z-index:6;
+  display:flex;flex-direction:column;gap:8px;opacity:0;pointer-events:none;transition:opacity .8s ease 2.2s}
+body.open #zoom{opacity:1;pointer-events:auto}
+#zoom button{width:46px;height:46px;border-radius:50%;font-size:24px;line-height:1;color:#ffe3ef;
+  background:rgba(40,10,36,.78);border:1px solid rgba(255,183,213,.5)}
 @media (prefers-reduced-motion:reduce){*{transition-duration:.01s!important}}
 </style>
 </head>
@@ -112,7 +116,8 @@ body.open #drag{opacity:1}
   <div class="from" id="capFrom"></div>
 </header>
 
-<div id="drag">geser untuk memutar buketnya</div>
+<div id="drag">geser untuk memutar · cubit untuk zoom</div>
+<div id="zoom"><button class="btn" id="btnZoomIn" type="button" aria-label="Perbesar">+</button><button class="btn" id="btnZoomOut" type="button" aria-label="Perkecil">−</button></div>
 
 <nav id="actions">
   <button class="btn btn-ghost" id="btnReplay" type="button">Ulangi</button>
@@ -159,8 +164,11 @@ function toast(msg){const t=$('toast');t.textContent=msg;t.classList.add('show')
 
 /* ================= three setup ================= */
 const holder=$('scene');
-const renderer=new THREE.WebGLRenderer({antialias:true,alpha:true,powerPreference:'high-performance'});
-renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+const IS_MOBILE=matchMedia('(pointer:coarse)').matches||innerWidth<820;
+const LOW_END=(navigator.hardwareConcurrency||4)<=4||(navigator.deviceMemory||4)<=3;
+let pixelCap=IS_MOBILE?(LOW_END?1:1.25):1.5;
+const renderer=new THREE.WebGLRenderer({antialias:false,alpha:true,powerPreference:'high-performance'});
+renderer.setPixelRatio(Math.min(devicePixelRatio,pixelCap));
 holder.appendChild(renderer.domElement);
 const scene=new THREE.Scene();
 scene.fog=new THREE.FogExp2(0x1a0718,0.028);
@@ -324,7 +332,18 @@ for(let i=0;i<160;i++){
        '#ff7fb4',0.10,0.05);
 }
 
+/* adaptif: HP cukup ~8rb titik, visual tetap padat di layar kecil */
+const MAX_POINTS=IS_MOBILE?(LOW_END?5500:8500):16000;
+if(S.length>MAX_POINTS){
+  const idx=[...S.keys()];
+  for(let i=idx.length-1;i>0;i--){const j=(Math.random()*(i+1))|0;[idx[i],idx[j]]=[idx[j],idx[i]];}
+  const keep=idx.slice(0,MAX_POINTS).sort((a,b)=>a-b);
+  const P2=[],C2=[],S2=[];
+  for(const i of keep){P2.push(P[i*3],P[i*3+1],P[i*3+2]);C2.push(C[i*3],C[i*3+1],C[i*3+2]);S2.push(S[i]*1.38);}
+  P.length=0;P.push(...P2);C.length=0;C.push(...C2);S.length=0;S.push(...S2);
+}
 const N=S.length;
+window.__buketPoints=N;
 const target=new Float32Array(P);
 const start=new Float32Array(N*3);
 const delay=new Float32Array(N);
@@ -398,8 +417,8 @@ function ambient(count,spread,size,hex,opacity){
     opacity,depthWrite:false,blending:THREE.AdditiveBlending,sizeAttenuation:true});
   const p=new THREE.Points(g,m);p.frustumCulled=false;return p;
 }
-const dust=ambient(340,15,0.09,0xffc7de,0.55);
-const gold=ambient(130,12,0.13,0xffd98a,0.7);
+const dust=ambient(IS_MOBILE?140:340,15,0.09,0xffc7de,0.55);
+const gold=ambient(IS_MOBILE?60:130,12,0.13,0xffd98a,0.7);
 sparkles.add(dust,gold);
 
 /* kupu-kupu 3D: dua sayap berputar di engsel badan */
@@ -416,16 +435,32 @@ function butterfly(hex){
     h:1.2+Math.random()*1.8,speed:0.14+Math.random()*0.08};
   return grp;
 }
-const butterflies=[butterfly(0xff9ec7),butterfly(0xc9a7ff),butterfly(0xffd98a)];
+const butterflies=IS_MOBILE?[butterfly(0xff9ec7),butterfly(0xffd98a)]:[butterfly(0xff9ec7),butterfly(0xc9a7ff),butterfly(0xffd98a)];
 butterflies.forEach(b=>scene.add(b));
 
 /* ================= interaksi ================= */
 let opened=false,openAt=0,rotY=0.5,targetRotY=0.5,tiltX=0,targetTiltX=0;
 let dragging=false,lastX=0,lastY=0,velY=0;
+let zoomDist=innerWidth<innerHeight?14.8:12.5,targetZoom=zoomDist;
+const pointers=new Map();let pinchStart=0,pinchZoomStart=0;
+function clampZoom(z){return THREE.MathUtils.clamp(z,8.5,26);}
 const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-holder.addEventListener('pointerdown',e=>{dragging=true;lastX=e.clientX;lastY=e.clientY;velY=0;});
+holder.addEventListener('pointerdown',e=>{
+  pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  if(pointers.size===2){
+    const [a,b]=[...pointers.values()];
+    pinchStart=Math.hypot(a.x-b.x,a.y-b.y);pinchZoomStart=targetZoom;dragging=false;
+  }else{dragging=true;lastX=e.clientX;lastY=e.clientY;velY=0;}
+});
 addEventListener('pointermove',e=>{
+  if(pointers.has(e.pointerId))pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  if(pointers.size===2&&pinchStart>0){
+    const [a,b]=[...pointers.values()];
+    const d=Math.hypot(a.x-b.x,a.y-b.y);
+    targetZoom=clampZoom(pinchZoomStart*pinchStart/Math.max(20,d)); /* cubit masuk = zoom out/kecilin */
+    return;
+  }
   if(dragging){
     const dx=e.clientX-lastX,dy=e.clientY-lastY;
     targetRotY+=dx*0.008;velY=dx*0.008;
@@ -435,22 +470,39 @@ addEventListener('pointermove',e=>{
     targetTiltX=THREE.MathUtils.clamp((e.clientY/innerHeight-0.5)*0.35,-0.3,0.3);
   }
 });
-addEventListener('pointerup',()=>dragging=false);
-addEventListener('pointercancel',()=>dragging=false);
+function endPointer(e){pointers.delete(e.pointerId);if(pointers.size<2)pinchStart=0;
+  if(pointers.size===1){const [p]=[...pointers.values()];lastX=p.x;lastY=p.y;dragging=true;}
+  else dragging=false;}
+addEventListener('pointerup',endPointer);
+addEventListener('pointercancel',endPointer);
+addEventListener('wheel',e=>{if(opened)targetZoom=clampZoom(targetZoom+e.deltaY*0.01);},{passive:true});
+$('btnZoomIn').addEventListener('click',()=>targetZoom=clampZoom(targetZoom-2.2));
+$('btnZoomOut').addEventListener('click',()=>targetZoom=clampZoom(targetZoom+2.2));
 
 function resize(){
   const w=innerWidth,h=innerHeight;
   renderer.setSize(w,h);
   camera.aspect=w/h;
-  camera.position.z=w<h?16.5:12.5;
   camera.updateProjectionMatrix();
-  mat.uniforms.uScale.value=h*0.9*Math.min(devicePixelRatio,2);
+  mat.uniforms.uScale.value=h*0.9*Math.min(devicePixelRatio,pixelCap);
 }
 addEventListener('resize',resize);resize();
 
 const clock=new THREE.Clock();
+let frameAcc=0,frameCount=0,degradeStep=0,lastFrameAt=performance.now();
+window.__buketFPS=0;window.__buketZoom=()=>Math.round(zoomDist*10)/10;
 function tick(){
   requestAnimationFrame(tick);
+  if(document.hidden)return;
+  const nowMs=performance.now(),frameMs=nowMs-lastFrameAt;lastFrameAt=nowMs;
+  if(opened&&frameMs<250){frameAcc+=frameMs;frameCount++;
+    if(frameCount>=90){const avg=frameAcc/frameCount;window.__buketFPS=Math.round(1000/avg);
+      frameAcc=0;frameCount=0;
+      if(avg>26&&degradeStep<3){degradeStep++;
+        if(degradeStep===1){pixelCap=Math.min(pixelCap,1);renderer.setPixelRatio(Math.min(devicePixelRatio,pixelCap));resize();}
+        else if(degradeStep===2){gold.visible=false;butterflies.forEach(b=>b.visible=false);}
+        else{dust.visible=false;geo.setDrawRange(0,Math.floor(N*0.65));}
+      }}}
   const t=clock.getElapsedTime();
   mat.uniforms.uTime.value=t;
   if(opened){
@@ -464,8 +516,8 @@ function tick(){
     bouquet.rotation.x=tiltX+Math.sin(t*0.6)*0.03;
     bouquet.position.y=-0.55+Math.sin(t*1.1)*0.09;   // melayang
     const dolly=reduced?1:Math.min(1,(performance.now()-openAt)/2600);
-    const base=innerWidth<innerHeight?16.5:12.5;
-    camera.position.z=base+3.2*(1-dolly*dolly);
+    zoomDist+=(targetZoom-zoomDist)*0.12;
+    camera.position.z=zoomDist+3.2*(1-dolly*dolly);
     camera.position.x=Math.sin(t*0.25)*0.35;
     camera.lookAt(0,0.55,0);
   }else{
@@ -480,7 +532,7 @@ function tick(){
     b.rotation.y=-a;
     const flap=Math.sin(t*11+u.phase)*0.95;
     u.pl.rotation.y=flap;u.pr.rotation.y=-flap;
-    b.visible=opened;
+    b.visible=opened&&degradeStep<2;
   });
   renderer.render(scene,camera);
 }
